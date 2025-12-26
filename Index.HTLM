@@ -1,0 +1,139 @@
+ <!DOCTYPE html>
+<html lang="en">
+<head>u
+<meta charset="UTF-8">
+<title>Regional Weather Center</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+ integrity="sha256-sA+4P+0tNxX+Oq4y0Z+POw+M33W+Ay5p2b+1xBxP8nM=" crossorigin=""/>
+<style>
+  * { box-sizing: border-box; transition: all 0.3s; }
+  body {
+    margin: 0; font-family: "Segoe UI", Arial, sans-serif;
+    background: linear-gradient(135deg, #1d2671, #c33764);
+    color: #fff; text-align: center;
+    transition: background 0.5s, color 0.5s;
+  }
+  body.light { background: linear-gradient(135deg, #f0f0f0, #ffffff); color:#222; }
+  h1 { margin-top: 20px; }
+  .subtitle { opacity: 0.9; margin-bottom: 20px; }
+  #forecast-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:20px; padding:20px; max-width:1200px; margin:auto; }
+  .card { background: rgba(255,255,255,0.95); color:#222; padding:18px; border-radius:16px; box-shadow:0 10px 25px rgba(0,0,0,0.2); }
+  .card.dark { background: rgba(50,50,50,0.95); color:#fff; }
+  .card h3 { margin-top:0; }
+  iframe { border-radius:12px; border:none; margin-bottom:30px; width:90%; max-width:900px; height:500px; }
+  #map { height:400px; width:90%; max-width:900px; margin:auto; border-radius:12px; margin-bottom:30px; }
+  footer { font-size:0.85rem; opacity:0.8; padding-bottom:20px; }
+  #toggleMode { margin:10px; padding:8px 16px; border-radius:8px; border:none; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<h1>🌦️ Regional Weather Center</h1>
+<p class="subtitle">Official NOAA Forecasts • Auto-updated every 10 minutes • Alerts update every minute</p>
+<button id="toggleMode">Toggle Light/Dark Mode</button>
+
+<div id="map"></div>
+
+<section id="forecast-cards"></section>
+
+<h2>🛰️ Interactive Radar (NOAA)</h2>
+<iframe src="https://radar.weather.gov/conus/full_loop.php?timeframe=30" title="Interactive Radar"></iframe>
+
+<h2>⚠️ Active Watches & Warnings</h2>
+<div id="warnings" class="card"></div>
+
+<footer>Data source: National Weather Service (NOAA) • Public Domain</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+ integrity="sha256-p0vXwn3v1Zh7nCw6mWx2Y2FV2wKj4GfL5XvkkxNp0oM=" crossorigin=""></script>
+<script>
+// Locations including small towns
+const locations = [
+  { id:"lancaster", lat:40.0379, lon:-76.3055, name:"Lancaster, PA" },
+  { id:"reading", lat:40.3356, lon:-75.9269, name:"Reading, PA" },
+  { id:"ephrata", lat:40.1790, lon:-76.1780, name:"Ephrata, PA" },
+  { id:"allentown", lat:40.6084, lon:-75.4902, name:"Allentown, PA" },
+  { id:"bethlehem", lat:40.6259, lon:-75.3705, name:"Bethlehem, PA" },
+  { id:"poconos", lat:41.1226, lon:-75.3541, name:"Mount Pocono, PA" },
+  { id:"stroudsburg", lat:40.9845, lon:-75.1942, name:"Stroudsburg, PA" },
+  { id:"easton", lat:40.6884, lon:-75.2207, name:"Easton, PA" },
+  { id:"nyc", lat:40.7128, lon:-74.0060, name:"New York, NY" },
+  { id:"newark", lat:40.7357, lon:-74.1724, name:"Newark, NJ" },
+  { id:"jerseycity", lat:40.7178, lon:-74.0431, name:"Jersey City, NJ" },
+  { id:"atlanticcity", lat:39.3643, lon:-74.4229, name:"Atlantic City, NJ" },
+  { id:"tomsriver", lat:39.9536, lon:-74.1977, name:"Toms River, NJ" },
+  { id:"vineland", lat:39.4865, lon:-75.0256, name:"Vineland, NJ" }
+];
+
+// Create forecast cards
+const container=document.getElementById("forecast-cards");
+locations.forEach(loc=>{
+  const div=document.createElement("div"); div.className="card"; div.id=loc.id;
+  container.appendChild(div);
+});
+
+// Initialize map
+const map=L.map('map').setView([40.5,-75.5],7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+locations.forEach(loc=>{
+  const marker=L.marker([loc.lat,loc.lon]).addTo(map)
+  .bindPopup(`<b>${loc.name}</b><br>Click marker to update forecast.`)
+  .on('click',()=>loadWeather(loc));
+});
+
+// Load weather function
+async function loadWeather(target=null){
+  const targets=target? [target]: locations;
+  for(const loc of targets){
+    try{
+      const pointRes=await fetch(`https://api.weather.gov/points/${loc.lat},${loc.lon}`);
+      const pointData=await pointRes.json();
+      const forecastUrl=pointData.properties.forecast;
+      const forecastRes=await fetch(forecastUrl);
+      const forecastData=await forecastRes.json();
+      const periods=forecastData.properties.periods.slice(0,10);
+      let html=`<h3>${loc.name}</h3>`;
+      periods.forEach(p=>{
+        html+=`<p><strong>${p.name}</strong>: ${p.temperature}°${p.temperatureUnit}, ${p.shortForecast}, 💨 ${p.windSpeed}</p>`;
+      });
+      document.getElementById(loc.id).innerHTML=html;
+    } catch { document.getElementById(loc.id).innerHTML="<p>Unable to load forecast</p>"; }
+  }
+}
+
+// Load alerts and set background
+async function loadAlerts(){
+  try{
+    const res=await fetch("https://api.weather.gov/alerts/active?area=PA,NJ,NY");
+    const data=await res.json();
+    const warningsDiv=document.getElementById("warnings");
+    if(data.features.length===0){
+      warningsDiv.innerHTML="<p>No active watches or warnings.</p>";
+      document.body.classList.contains("light") ? document.body.style.background="linear-gradient(135deg,#f0f0f0,#fff)" : document.body.style.background="linear-gradient(135deg,#1d2671,#c33764)";
+      return;
+    }
+    let html="";
+    data.features.forEach(alert=>{
+      html+=`<p><strong>${alert.properties.event}</strong> - ${alert.properties.areaDesc}<br>${alert.properties.description}</p>`;
+    });
+    warningsDiv.innerHTML=html;
+    document.body.style.background="linear-gradient(135deg,#ffb3b3,#ff9999)";
+  } catch { document.getElementById("warnings").innerHTML="<p>Unable to load warnings</p>"; }
+}
+
+// Dark/light mode toggle
+document.getElementById("toggleMode").addEventListener("click",()=>{
+  document.body.classList.toggle("light");
+  document.querySelectorAll(".card").forEach(c=>c.classList.toggle("dark"));
+});
+
+// Initial load
+loadWeather(); loadAlerts();
+// Refresh weather every 10 min
+setInterval(()=>{ loadWeather(); },600000);
+// Refresh alerts every 1 min
+setInterval(()=>{ loadAlerts(); },60000);
+</script>
+</body>
+</html>
